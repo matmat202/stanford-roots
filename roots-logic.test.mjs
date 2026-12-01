@@ -522,7 +522,10 @@ for (const [nm, doc] of [['studied', D], ['worked', F]]) {
     ok(`${name}: laureates in the extract are in the view`, laureates.length >= (name === 'studied' ? 20 : 40), laureates.length);
     const unmarked = laureates.filter((p) => !/^Nobel (Prize in [A-Z]|Peace Prize)/.test(p[L.P.HONOURS] || ''));
     ok(`${name}: every laureate carries the prize`, !unmarked.length, unmarked.slice(0, 3).map((p) => p[L.P.NAME]).join(', '));
-    if (aw && aw.honours) ok(`${name}: only laureates and the otherwise honoured carry the field`, X.people.every((p) => (p.length > L.P.HONOURS) === !!(aw.people[p[L.P.Q]] || (aw.honours || {})[p[L.P.Q]])));
+    // Medals also come from data/medals.raw.json; a copy without it (the staged one reads the
+    // MAIN checkout's data/, which lags until landed) cannot say who else is honoured.
+    const mdx = existsSync(here + '../data/medals.raw.json') ? JSON.parse(readFileSync(here + '../data/medals.raw.json', 'utf8')).people : null;
+    if (aw && aw.honours && mdx) ok(`${name}: only laureates and the otherwise honoured carry the field`, X.people.every((p) => (p.length > L.P.HONOURS) === !!(aw.people[p[L.P.Q]] || (aw.honours[p[L.P.Q]] || []).length || (mdx[p[L.P.Q]] || []).length)));
     const found = new Set(L.filterPeople(X.people, { q: 'nobel' }).map((p) => p[L.P.Q]));
     const missed = laureates.filter((p) => !found.has(p[L.P.Q]));
     ok(`${name}: "nobel" finds every laureate`, !missed.length, `${missed.length} missed: ${missed.slice(0, 3).map((p) => p[L.P.NAME]).join(', ')}`);
@@ -544,8 +547,27 @@ for (const [nm, doc] of [['studied', D], ['worked', F]]) {
   // .publish resolves ../data into the MAIN checkout, whose extract may predate "honours":
   // an extract without it is no extract here, and the shipped rows are read instead.
   const raw = existsSync(awPath) ? JSON.parse(readFileSync(awPath, 'utf8')) : null;
-  const aw = raw && raw.honours ? raw : null;
-  if (!aw) console.log('note: no honours extract beside this copy; medallists read from the shipped rows');
+  const aw0 = raw && raw.honours ? raw : null;
+  // Olympic medals also come from Wikipedia's infobox tables (data/medals.raw.json, merged by
+  // medals.merge in build.py): per colour and year, whichever source records more. Redone
+  // here from the two extracts so the card is checked against them, not against build.py.
+  const mdPath = here + '../data/medals.raw.json';
+  const md = aw0 && existsSync(mdPath) ? JSON.parse(readFileSync(mdPath, 'utf8')).people : null;
+  const aw = aw0 && md ? { ...aw0, honours: {} } : null;
+  if (aw) {
+    for (const q of new Set([...Object.keys(aw0.honours), ...Object.keys(md)])) {
+      const wd = aw0.honours[q] || [];
+      const by = (rows) => rows.reduce((m, h) => { const k = h[0] + '|' + h[1]; m[k] = (m[k] || 0) + 1; return m; }, {});
+      const a = by(wd.filter((h) => h[0].startsWith('Olympic '))), b = by((md[q] || []).map((g) => [`Olympic ${g[0]} medal`, g[1]]));
+      const out = wd.filter((h) => !h[0].startsWith('Olympic '));
+      for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) {
+        const [label, y] = k.split('|');
+        for (let i = 0; i < Math.max(a[k] || 0, b[k] || 0); i++) out.push([label, y === 'null' ? null : +y]);
+      }
+      aw.honours[q] = out;
+    }
+  }
+  if (!aw) console.log('note: no honours or medals extract beside this copy; medallists read from the shipped rows');
   const hon = (p) => p[L.P.HONOURS] || '';
   for (const [name, X] of [['studied', D], ['worked', F]]) {
     const medallists = X.people.filter((p) => (aw ? (aw.honours[p[L.P.Q]] || []).some((h) => h[0].startsWith('Olympic')) : /Olympic (gold|silver|bronze) medal/.test(hon(p))));
@@ -568,7 +590,15 @@ for (const [nm, doc] of [['studied', D], ['worked', F]]) {
     }
   }
   const kl = D.people.find((p) => p[L.P.NAME] === 'Katie Ledecky');
-  eq('a year medalled in more than once reads as ×n, colours as clauses', kl && hon(kl), 'Olympic gold medal 2012, 2016 ×4, 2020 ×2; Olympic silver medal 2016, 2020 ×2');
+  eq('a year medalled in more than once reads as ×n, colours as clauses', kl && hon(kl), 'Olympic gold medal 2012, 2016 ×4, 2020 ×2, 2024 ×2; Olympic silver medal 2016, 2020 ×2, 2024; Olympic bronze medal 2024');
+  // Her real record, 9 gold, 4 silver, 1 bronze through Paris 2024: Wikidata alone had 7/3/0.
+  const tally = (p, c) => { const m = hon(p).match(new RegExp(`Olympic ${c} medal ([^;]*)`)); return m ? m[1].split(', ').reduce((n, y) => n + (/×(\d+)/.test(y) ? +y.match(/×(\d+)/)[1] : 1), 0) : 0; };
+  eq('Ledecky reads her real 9 gold, 4 silver, 1 bronze', kl && ['gold', 'silver', 'bronze'].map((c) => tally(kl, c)), [9, 4, 1]);
+  // Paris 2024: Wikidata listed 5 medals for all of Stanford, Wikipedia's tables 19.
+  const paris = L.filterPeople(D.people, { q: 'olympic 2024' });
+  ok('"olympic 2024" finds the Paris medallists, Huske and Allman among them', paris.length >= 8 && ['Torri Huske', 'Valarie Allman', 'Katie Ledecky'].every((n) => paris.some((p) => p[L.P.NAME] === n)), paris.map((p) => p[L.P.NAME]).join(', '));
+  const am = D.people.find((p) => p[L.P.NAME] === 'Alexander Massialas');
+  ok('Youth Olympic medals are not Olympic medals (Massialas 2010)', am && !/2010/.test(hon(am)), am && hon(am));
   // Janet Evans won 3 golds in 1988 and 1 gold + 1 silver in 1992; her summary statements on
   // the Games themselves once added a 4th 1988 gold and a 2nd 1992 silver.
   const je = D.people.find((p) => p[L.P.NAME] === 'Janet Evans');

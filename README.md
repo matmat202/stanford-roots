@@ -55,6 +55,15 @@ every birthplace on the map. The link keeps the town, so `?near=Palo Alto, Calif
 United States` opens on it. Someone recorded only as born "in Austria" or "in California"
 has no point to measure from and is near nowhere.
 
+## Olympic medals
+
+Search *Olympic*, *Olympic 2024* or *gold medal* to find the medallists; each card lists
+the medals by colour and Games. Wikidata alone is far behind here: on 2026-12-01 it had 5
+of the Paris 2024 medals won by people on this map, and 7 of Katie Ledecky's 9 golds. So
+medals are also read from the medal table in each person's English Wikipedia infobox, and
+for each colour and Games the card shows whichever source lists more. That took the cards
+from 62 medallists to 160. Paralympic and Youth Olympic medals are not counted as Olympic.
+
 ## What it cannot tell you
 
 Wikidata is volunteer-edited. It over-represents the famous and the American, and someone
