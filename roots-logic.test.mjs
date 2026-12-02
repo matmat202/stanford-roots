@@ -322,6 +322,16 @@ const [vw, vh] = D.view;
 ok('points sit inside the map', D.people.every((p) => p[6] == null || (p[6] >= 0 && p[6] <= vw && p[7] >= 0 && p[7] <= vh)));
 eq('US is the biggest', D.countries[0].name, 'United States');
 ok('historical states folded: no Pahlavi/Qajar Iran, German Reich, Qing', !D.countries.some((c) => /Pahlavi|Qajar|German Reich|Qing|Ming|Ohio/.test(c.name)));
+// A colony's birthplace item names the empire as its country: 7 born in "British Hong Kong"
+// (Regina Ip, Victor and Richard Li) were counted under the United Kingdom, 18 born in
+// "Hong Kong" under China. build.py's PLACE_ALIAS files them by the place.
+for (const [name, X] of [['studied', D], ['worked', F]]) {
+  for (const [place, want] of [[/Hong Kong/, 'Q148'], [/^(Colony of )?Singapore$/, 'Q334']]) {
+    const off = X.people.filter((p) => place.test(p[L.P.PLACE] || '') && p[5].join() !== want);
+    eq(`${name}: everyone born in ${place.source} is filed under ${want} alone`, off.map((p) => `${p[1]}: ${p[L.P.PLACE]} -> ${p[5]}`), []);
+  }
+}
+eq('Regina Ip (born in British Hong Kong) is filed under China', (D.people.find((p) => p[0] === 'Q50835') || [])[5], ['Q148']);
 ok('Iran is on the map', byQ.get('Q794') && byQ.get('Q794').d);
 ok('Singapore is listed though off the 110m map', byQ.get('Q334') && !byQ.get('Q334').d && L.centroid(D.people, 'Q334'));
 // A projection check with a known city: Palo Alto must land in California, west of the
