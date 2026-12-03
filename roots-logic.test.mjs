@@ -331,6 +331,23 @@ for (const [name, X] of [['studied', D], ['worked', F]]) {
     eq(`${name}: everyone born in ${place.source} is filed under ${want} alone`, off.map((p) => `${p[1]}: ${p[L.P.PLACE]} -> ${p[5]}`), []);
   }
 }
+// A historical state with no outline is kept only when it is all Wikidata knows: the
+// birthplace IS the state ("b. 1974 · Soviet Union"). Two born in Tanganyika Territory sat
+// under "British Empire" and Jens Norskov (born "Denmark") under a separate "Kingdom of
+// Denmark", unseen by anyone choosing Tanzania or Denmark. Bengal Presidency is the one
+// region named that is now split (India and Bangladesh), so it stays.
+{
+  const SPLIT = new Set(['Bengal Presidency']);
+  const HIST = new Set(['Q15180', 'Q34266', 'Q8680', 'Q129286', 'Q13426199', 'Q33946', 'Q756617']);
+  for (const [name, X] of [['studied', D], ['worked', F]]) {
+    const hist = new Map(X.countries.filter((c) => !c.d && (!c.iso || HIST.has(c.q))).map((c) => [c.q, c.name]));
+    const off = X.people.filter((p) => p[5].some((c) => hist.has(c)) && !p[5].some((c) => hist.get(c) === p[L.P.PLACE]) && !SPLIT.has(p[L.P.PLACE]));
+    eq(`${name}: no one born in a modern country's place is filed under a historical state`, off.map((p) => `${p[1]}: ${p[L.P.PLACE]} -> ${p[5].map((c) => hist.get(c) || c)}`), []);
+  }
+  const under = (X, who) => ((X.people.find((p) => p[1] === who) || [])[5] || []).join();
+  eq('Tanganyika Territory is filed under Tanzania', under(D, 'Simon Mbilinyi'), 'Q924');
+  eq('Jens Norskov (born "Denmark") is filed under Denmark', under(F, 'Jens Kehlet Nørskov'), 'Q35');
+}
 eq('Regina Ip (born in British Hong Kong) is filed under China', (D.people.find((p) => p[0] === 'Q50835') || [])[5], ['Q148']);
 ok('Iran is on the map', byQ.get('Q794') && byQ.get('Q794').d);
 ok('Singapore is listed though off the 110m map', byQ.get('Q334') && !byQ.get('Q334').d && L.centroid(D.people, 'Q334'));
