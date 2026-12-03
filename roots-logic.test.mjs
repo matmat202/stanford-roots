@@ -473,7 +473,17 @@ ok('Germany is over-represented among those who worked here', L.overRepresented(
   // used to reopen on the first, up to 1,718 km away. build.py's hints() gives the smaller
   // of each colliding group a bigger neighbour's name; the biggest keeps the bare label.
   { const labels = N.places.map((pl) => L.fold(L.placeLabel(N, pl)));
-    const dup = labels.filter((l, i) => labels.indexOf(l) !== i);
+    // Set, not labels.indexOf inside a filter: indexOf rescans from the front for every
+    // row, so over the shipped 70,694 places that one line was 4.11s of this suite's 8.06s
+    // (profiled 2026-12-03, node --cpu-prof: this block was 62.9% of all self time). It is
+    // the same array -- filter keeps the rows whose first occurrence is earlier, which is
+    // exactly "already seen" -- verified on the shipped data AND on a constructed list with
+    // real duplicates, since both sides return [] here and two empty arrays would have
+    // agreed for the wrong reason. Cost matters beyond the wall clock: mutation runs the
+    // suite once per mutant, and at 8s roots-logic.js could not finish inside mutwatch's
+    // 1800s cap, so it carried NO score at all rather than a low one.
+    const seen = new Set(), dup = [];
+    for (const l of labels) { if (seen.has(l)) dup.push(l); else seen.add(l); }
     eq('shipped: no two places share a label', [dup.length, dup.slice(0, 3)], [0, []]);
     const hinted = N.places.filter((pl) => pl[L.N.HINT]);
     ok('shipped: enough places are hinted for the checks above to mean something',
