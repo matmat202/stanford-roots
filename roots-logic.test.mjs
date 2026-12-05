@@ -555,14 +555,14 @@ for (const [nm, doc] of [['studied', D], ['worked', F]]) {
   const aw = existsSync(awPath) ? JSON.parse(readFileSync(awPath, 'utf8')) : null;
   if (!aw) console.log('note: data/awards.raw.json not beside this copy; laureates read from the shipped rows');
   for (const [name, X] of [['studied', D], ['worked', F]]) {
-    const laureates = X.people.filter((p) => (aw ? aw.people[p[L.P.Q]] : p.length > L.P.HONOURS));
+    const laureates = X.people.filter((p) => (aw ? aw.people[p[L.P.Q]] : p[L.P.HONOURS]));
     ok(`${name}: laureates in the extract are in the view`, laureates.length >= (name === 'studied' ? 20 : 40), laureates.length);
     const unmarked = laureates.filter((p) => !/^Nobel (Prize in [A-Z]|Peace Prize)/.test(p[L.P.HONOURS] || ''));
     ok(`${name}: every laureate carries the prize`, !unmarked.length, unmarked.slice(0, 3).map((p) => p[L.P.NAME]).join(', '));
     // Medals also come from data/medals.raw.json; a copy without it (the staged one reads the
     // MAIN checkout's data/, which lags until landed) cannot say who else is honoured.
     const mdx = existsSync(here + '../data/medals.raw.json') ? JSON.parse(readFileSync(here + '../data/medals.raw.json', 'utf8')).people : null;
-    if (aw && aw.honours && mdx) ok(`${name}: only laureates and the otherwise honoured carry the field`, X.people.every((p) => (p.length > L.P.HONOURS) === !!(aw.people[p[L.P.Q]] || (aw.honours[p[L.P.Q]] || []).length || (mdx[p[L.P.Q]] || []).length)));
+    if (aw && aw.honours && mdx) ok(`${name}: only laureates and the otherwise honoured carry the field`, X.people.every((p) => !!p[L.P.HONOURS] === !!(aw.people[p[L.P.Q]] || (aw.honours[p[L.P.Q]] || []).length || (mdx[p[L.P.Q]] || []).length)));
     const found = new Set(L.filterPeople(X.people, { q: 'nobel' }).map((p) => p[L.P.Q]));
     const missed = laureates.filter((p) => !found.has(p[L.P.Q]));
     ok(`${name}: "nobel" finds every laureate`, !missed.length, `${missed.length} missed: ${missed.slice(0, 3).map((p) => p[L.P.NAME]).join(', ')}`);
@@ -649,6 +649,54 @@ for (const [nm, doc] of [['studied', D], ['worked', F]]) {
   const fields = L.filterPeople(F.people, { q: 'fields medal' });
   ok('"fields medal" finds Mirzakhani', fields.some((p) => p[L.P.NAME] === 'Maryam Mirzakhani'), fields.length);
   ok('"pulitzer" finds someone who studied here', L.filterPeople(D.people, { q: 'pulitzer' }).some((p) => /Pulitzer Prize/.test(hon(p))));
+}
+
+// --- What they took at Stanford ---------------------------------------------------------
+// Every card is someone from Stanford, and until 2026-12-05 none said what they did here.
+// P69's qualifiers do, where anyone filled them in: degree (P512), field (P812), end (P582).
+{
+  const row = mk('Q7', 'Lee Roe', 'banker', 1960, 'Lagos', ['Q1033']);
+  row[9] = []; row[10] = 1; row[L.P.HONOURS] = null; row[L.P.STUDY] = 'MBA 1991, Graduate School of Business';
+  eq('P.STUDY comes after the optional honours field', L.P.STUDY, L.P.HONOURS + 1);
+  eq('"mba" finds a row whose description does not say so', L.filterPeople([row], { q: 'mba' }).length, 1);
+  eq('the school and year are searchable too', L.filterPeople([row], { q: 'graduate business 1991' }).length, 1);
+  ok('a null honours field does not print or match as "null"', L.filterPeople([row], { q: 'null' }).length === 0);
+  // Short words match at a word start only.
+  const amb = mk('Q6', 'Mukesh Ambani', 'businessman', 1957, 'Mumbai', ['Q668']);
+  const astro = mk('Q5', 'Ann Astro', 'American astrophysicist', 1950, 'Ohio', ['Q30']);
+  eq('"mba" does not match inside Ambani or Mumbai', names(L.filterPeople([amb, row], { q: 'mba' })), ['Lee Roe']);
+  eq('"ba" matches a word it starts (banker), not one it sits inside (Ambani)', names(L.filterPeople([amb, row, astro], { q: 'ba' })), ['Lee Roe']);
+  eq('a long word still matches inside one', names(L.filterPeople([amb, astro], { q: 'physicist' })), ['Ann Astro']);
+  eq('a short word at the very start of the text matches', names(L.filterPeople([amb, astro], { q: 'muk' })), ['Mukesh Ambani']);
+  eq('a short word after punctuation matches', L.atWordStart('in (cs), phd', 'cs') && L.atWordStart('x-ba', 'ba') && !L.atWordStart('cuba', 'ba'), true);
+  const stPath = here + '../data/study.raw.json';
+  const sx = existsSync(stPath) ? JSON.parse(readFileSync(stPath, 'utf8')).people : null;
+  if (!sx) console.log('note: data/study.raw.json not beside this copy; study lines checked on the shipped rows only');
+  // build.py's rule: a line when some statement has a degree, a field, a year, or names a
+  // school rather than the university.
+  const says = (q) => (sx[q] || []).some((st) => st.deg.length || st.maj.length || st.end || st.school !== 'Q41506');
+  for (const [name, X] of [['studied', D], ['worked', F]]) {
+    const carry = X.people.filter((p) => p[L.P.STUDY]);
+    ok(`${name}: hundreds of cards say what they took`, carry.length >= (name === 'studied' ? 1200 : 120), carry.length);
+    ok(`${name}: a study line is the last field, never padding`, X.people.every((p) => p.length <= L.P.STUDY + 1 && (p.length < L.P.STUDY + 1 || typeof p[L.P.STUDY] === 'string' && p[L.P.STUDY].length > 0)));
+    ok(`${name}: no study line says "null", "undefined" or starts with a separator`, !carry.some((p) => /null|undefined|^[,;] |[,;] *$/.test(p[L.P.STUDY])), carry.filter((p) => /null|undefined|^[,;] |[,;] *$/.test(p[L.P.STUDY])).slice(0, 3).map((p) => p[L.P.STUDY]).join(' / '));
+    if (sx) {
+      const wrong = X.people.filter((p) => !!p[L.P.STUDY] !== says(p[L.P.Q]));
+      ok(`${name}: exactly the people whose statements say something carry a line`, !wrong.length, `${wrong.length}: ${wrong.slice(0, 3).map((p) => p[L.P.NAME]).join(', ')}`);
+    }
+  }
+  const st = (n, X = D) => { const p = X.people.find((p) => p[L.P.NAME] === n); return p ? p[L.P.STUDY] || null : 'MISSING'; };
+  eq('Sergey Brin: the degree, its field and the year', st('Sergey Brin'), "master's degree in computer science 1995");
+  eq('Larry Page: abbreviated, no year recorded', st('Larry Page'), 'MS in computer science');
+  eq('Peter Thiel: two statements, the school named on the one that has it', st('Peter Thiel'), 'BA; JD, Law School');
+  // P582 without a degree is when he stopped, not a class year: Kennedy audited GSB in 1941.
+  eq('John F. Kennedy: a year with no degree reads "until"', st('John F. Kennedy'), 'until 1941, Graduate School of Business');
+  eq('Mitt Romney: the same with no school', st('Mitt Romney'), 'until 1966');
+  eq('Doug Burgum: a statement another one says more fully is not repeated', st('Doug Burgum'), 'MBA 1980, Graduate School of Business');
+  const mba = L.filterPeople(D.people, { q: 'mba' });
+  ok('"mba" finds the MBAs, few of whom say it in their description', mba.length >= 40 && mba.filter((p) => !/mba/i.test(p[L.P.DESC])).length >= 30, mba.length);
+  const cs = L.filterPeople(D.people, { q: 'computer science' });
+  ok('"computer science" finds Page and Brin', ['Larry Page', 'Sergey Brin'].every((n) => cs.some((p) => p[L.P.NAME] === n)), cs.length);
 }
 
 console.log(`${fail ? 'FAILED' : 'ok'}: ${pass} passed, ${fail} failed`);

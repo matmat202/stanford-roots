@@ -5,7 +5,7 @@
 A world map of where Stanford's people were born. Tap a country, or pick it from the
 list, to see everyone from it: name, what they did, birth year and birthplace, each
 linked to Wikipedia (or to Wikidata when there is no English article). Search works
-within a country or across all of them: try *physicist*, *Lagos*, *Ohio* or *Nobel*. A country or US state name finds everyone born there, since that is what each row prints. A list that spans countries
+within a country or across all of them: try *physicist*, *Lagos*, *Ohio*, *Nobel* or *MBA*. A country or US state name finds everyone born there, since that is what each row prints. A list that spans countries
 says where each birthplace is ("Moscow, Russia", or the state for the US-born: "Cypress,
 California"); a country's own list leaves that off.
 
@@ -54,6 +54,16 @@ Someone born in Menlo Park turns up for Palo Alto. The towns are
 every birthplace on the map. The link keeps the town, so `?near=Palo Alto, California,
 United States` opens on it. Someone recorded only as born "in Austria" or "in California"
 has no point to measure from and is near nowhere.
+
+## What they took at Stanford
+
+Where Wikidata records it, a card says what the person took here: "At Stanford: master's
+degree in computer science 1995" (Sergey Brin), "BA; JD, Law School" (Peter Thiel). These
+are the qualifiers on the "educated at" statement: degree (P512), field (P812) and end
+date (P582). Most statements have none, so this is about 1 card in 3. A year with no degree
+reads "until 1941": the end date marks when they left, and John F. Kennedy, who audited at
+the GSB, took no degree. Search *MBA*, *PhD in physics* or *Law School* to use it. A query
+word of three letters or fewer must begin a word, so *MBA* does not find Mukesh Ambani.
 
 ## Olympic medals
 

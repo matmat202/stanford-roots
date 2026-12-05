@@ -200,6 +200,7 @@ function personItem(p, d = null) {
   li.append(a, src);
   if (p[P.DESC]) { const dv = document.createElement('div'); dv.className = 'd'; dv.textContent = p[P.DESC]; li.append(dv); }
   if (p[P.HONOURS]) { const nv = document.createElement('div'); nv.className = 'nb'; nv.textContent = p[P.HONOURS]; li.append(nv); }
+  if (p[P.STUDY]) { const sv = document.createElement('div'); sv.className = 'st'; sv.textContent = `At Stanford: ${p[P.STUDY]}`; li.append(sv); }
   const l = document.createElement('div'); l.className = 'l'; l.textContent = lifeLine(p, listScope());
   if (d != null) { const k = document.createElement('span'); k.className = 'km'; k.textContent = ` · ${kmLabel(d)} away`; l.append(k); }
   li.append(l);

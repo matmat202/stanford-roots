@@ -6,8 +6,10 @@
  * whose birthplace Wikidata does not place in a state (bare "United States", Puerto Rico).
  */
 // HONOURS is optional and last: only an honoured row carries it ("Nobel Prize in Physics 1990",
-// "Olympic gold medal 2016 ×2; Turing Award 1971").
-export const P = { Q: 0, NAME: 1, DESC: 2, BORN: 3, PLACE: 4, CS: 5, X: 6, Y: 7, URL: 8, ST: 9, SL: 10, HONOURS: 11 };
+// "Olympic gold medal 2016 ×2; Turing Award 1971"). STUDY comes after it and is optional too:
+// what Wikidata says the person took at Stanford ("MS in computer science 1995"), on a row
+// that has no honours as [..., null, study].
+export const P = { Q: 0, NAME: 1, DESC: 2, BORN: 3, PLACE: 4, CS: 5, X: 6, Y: 7, URL: 8, ST: 9, SL: 10, HONOURS: 11, STUDY: 12 };
 export const US = 'Q30';
 
 // Class breaks for the map. Counts run from 1 to ~3,800 (the US), so they are log-ish:
@@ -32,7 +34,7 @@ export function binLabel(i, breaks = BREAKS) {
 export const fold = (s) => String(s ?? '').normalize('NFD').replace(/\p{M}+/gu, '').toLowerCase();
 
 /* Everyone matching a country (null = everywhere), a US state (only with the US chosen)
- * and a free-text query over name, description, Nobel Prize and birthplace. Every word of the query
+ * and a free-text query over name, description, honours, Stanford degree and birthplace. Every word of the query
  * must match somewhere. The birthplace includes its country and US state names when
  * countryName/stateName are given: the list prints "Dayton, Ohio", and without them a
  * search for "Ohio" found 4 of the 74 people it labels that way, "Germany" 1 of 92. */
@@ -46,9 +48,19 @@ export function filterPeople(people, { country = null, st = null, q = '', countr
     const where = [...(countryName ? p[P.CS].map(countryName) : []), ...(stateName ? (p[P.ST] || []).map(stateName) : [])];
     // The prize is searched too: "Nobel", the box's own example, found 8 of the 22 laureates
     // who studied here by description alone.
-    const hay = fold(`${p[P.NAME]} ${p[P.DESC]} ${p[P.HONOURS] || ''} ${p[P.PLACE]} ${where.filter(Boolean).join(' ')}`);
-    return words.every((w) => hay.includes(w));
+    const hay = fold(`${p[P.NAME]} ${p[P.DESC]} ${p[P.HONOURS] || ''} ${p[P.STUDY] || ''} ${p[P.PLACE]} ${where.filter(Boolean).join(' ')}`);
+    return words.every((w) => (w.length > 3 ? hay.includes(w) : atWordStart(hay, w)));
   });
+}
+
+// A short query word must start a word: "mba" anywhere put Mukesh Ambani first and matched
+// Colombia and Mumbai, and "ba" (a degree the cards print) matched nearly everyone. A long
+// one may sit inside a word, so "physicist" still finds the astrophysicists.
+export function atWordStart(hay, w) {
+  for (let i = hay.indexOf(w); i !== -1; i = hay.indexOf(w, i + 1)) {
+    if (i === 0 || !/[\p{L}\p{N}]/u.test(hay[i - 1])) return true;
+  }
+  return false;
 }
 
 // 'known' (the default): most Wikipedia sitelinks first, the nearest thing Wikidata has to
