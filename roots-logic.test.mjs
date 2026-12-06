@@ -699,5 +699,45 @@ for (const [nm, doc] of [['studied', D], ['worked', F]]) {
   ok('"computer science" finds Page and Brin', ['Larry Page', 'Sergey Brin'].every((n) => cs.some((p) => p[L.P.NAME] === n)), cs.length);
 }
 
+// --- one birthplace per card -------------------------------------------------------
+// Wikidata records two birthplaces for some people. build.py printed the lowest QID's but
+// counted every one's states: Neal Mohan read "Lucknow, Indiana" in the everywhere list, and
+// Tamara Munzner "United States, Minnesota" though Minneapolis is recorded. pick_place now
+// chooses one, and the place, the dot and the states all come from it.
+{
+  const nm = { countryName: (q) => byQ.get(q)?.name, stateName: (q) => D.states.names?.[q] };
+  const card = (q, X = D) => { const p = X.people.find((p) => p[0] === q); return p ? L.whereBorn(p, nm) : 'MISSING'; };
+  eq('Neal Mohan reads Lafayette, Indiana (his Wikipedia article\'s birthplace)', card('Q116795802'), 'Lafayette, Indiana');
+  eq('Tamara Munzner reads Minneapolis, not the country item', card('Q21044810'), 'Minneapolis, Minnesota');
+  eq('Leonard Ratner (faculty) the same', card('Q15430576', F), 'Minneapolis, Minnesota');
+  eq('Amy Balkin: one place, one state', card('Q4749091'), 'Baltimore, Maryland');
+  const q = (u) => (u || '').split('/').pop();
+  for (const [name, X, file] of [['studied', D, 'people'], ['worked', F, 'faculty']]) {
+    const rp = here + `../data/${file}.raw.json`;
+    if (!existsSync(rp)) { console.log(`note: data/${file}.raw.json not beside this copy; birthplaces checked on the named cards only`); continue; }
+    const sp = JSON.parse(readFileSync(here + '../data/states.raw.json', 'utf8')).places;
+    const places = new Map(), countryItems = new Set();
+    for (const r of JSON.parse(readFileSync(rp, 'utf8')).rows) {
+      countryItems.add(q(r.country));
+      if (!places.has(q(r.p))) places.set(q(r.p), new Map());
+      places.get(q(r.p)).set(q(r.place), r.placeLabel);
+    }
+    const bad = [];
+    let multi = 0;
+    for (const p of X.people) {
+      const ps = places.get(p[0]);
+      if (!ps || ps.size < 2) continue;
+      multi++;
+      // the recorded birthplace(s) the card prints; a venue prints as "Town (building)"
+      const hits = [...ps].filter(([, label]) => p[L.P.PLACE] === label || (p[L.P.PLACE] || '').endsWith(`(${label})`));
+      const agrees = hits.some(([b]) => JSON.stringify([...(p[L.P.CS].includes(L.US) ? sp[b] || [] : [])].sort()) === JSON.stringify(p[L.P.ST]));
+      const town = [...ps.keys()].some((b) => !countryItems.has(b));
+      if (!agrees || (town && hits.every(([b]) => countryItems.has(b)))) bad.push(`${p[1]}: ${L.whereBorn(p, nm)}`);
+    }
+    ok(`${name}: a card with several recorded birthplaces prints one, with that one's state, and a town over a country`,
+      multi >= 8 && !bad.length, `${multi} with several; ${bad.length} wrong: ${bad.slice(0, 4).join('; ')}`);
+  }
+}
+
 console.log(`${fail ? 'FAILED' : 'ok'}: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
