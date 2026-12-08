@@ -174,7 +174,10 @@ eq('life line without year', L.lifeLine(people[2]), 'Taipei');
     ['Bombo', 'UG', 0, 0.58, 32.53],
     ['Madras', 'US', 1, 44.63, -121.13],
     ['Saint-Louis', 'SN', 0, 16.02, -16.49],
-  ], alt: [[6, 'Ndar|Bombayville'], [2, 'Madras|Madraspatnam'], [1, 'München|Munchen|Monaco di Baviera'], [0, 'Bombay|Bombaim']] };
+    // Wrocław's ascii spelling folds to 'wroclaw', its NAME to 'wrocław': the two part
+    // company at the fifth letter, which is where its other name 'Wroclow' starts matching.
+    ['Wrocław', 'PL', 0, 51.1, 17.03, 'Wroclaw'],
+  ], alt: [[6, 'Ndar|Bombayville'], [2, 'Madras|Madraspatnam'], [1, 'München|Munchen|Monaco di Baviera'], [0, 'Bombay|Bombaim'], [7, 'Wroclow|Breslau']] };
   const labA = (q) => L.matchPlaces(an, q).map((pl) => pl[0]);
   eq('an other name finds its place', labA('bombay')[0], 'Mumbai');
   eq('an exact other name comes before a town it merely prefixes', labA('münchen'), ['Munich', 'Münchenstein']);
@@ -190,6 +193,13 @@ eq('life line without year', L.lifeLine(people[2]), 'Taipei');
   eq('no other name is shown when its own name matched', [aka('mun', 'Munich'), aka('mum', 'Mumbai'), aka('chennai', 'Chennai'), aka('munchenst', 'Münchenstein')], [null, null, null, null]);
   eq('a prefix shows the name it prefixes, and a qualifier is not part of it', [aka('bomb', 'Mumbai'), aka('madras, india', 'Chennai')], ['Bombay', 'Madras']);
   eq('a place with no other names has no alias', aka('bombo', 'Bombo'), null);
+  // A picker runs on every keystroke, so every query is a prefix. An accented town's ascii
+  // spelling is what an English keyboard types, and it is the town's OWN name -- saying
+  // "also known as Wroclow" to someone typing Wrocław's normal English spelling is wrong.
+  // Only the ascii arm can tell: at 'wrocl' the name itself no longer matches.
+  eq('a prefix of the ascii spelling is the town itself, not an alias of it',
+    [aka('Wroc', 'Wrocław'), aka('Wrocl', 'Wrocław'), aka('Wroclaw', 'Wrocław')], [null, null, null]);
+  eq('a real other name still shows through', [aka('Bresl', 'Wrocław'), aka('wroclow', 'Wrocław')], ['Breslau', 'Wroclow']);
   eq('a label round-trips to its place', L.placeByLabel(nd, 'Springfield, Illinois, United States')?.[3], 39.8);
   eq('an unknown label is no place', L.placeByLabel(nd, 'Springfield, Narnia'), null);
   const born = { Q1: [37.5, -122.2], Q2: [37.44, -122.14], Q3: [38.58, -121.49], Q4: [37.77, -122.42] };
@@ -443,6 +453,26 @@ ok('Germany is over-represented among those who worked here', L.overRepresented(
   eq('near.json counts its birth points', N.counts.born, Object.keys(N.born).length);
   eq('eight places at most for a typed town', L.matchPlaces(N, 'san').length, 8);
   eq('near.json counts its other-named places', N.counts.alt, N.alt.length);
+  // The ascii fall-through above, over the whole gazetteer rather than one fixture: a row
+  // whose ascii spelling folds differently from its name (Ürümqi/UEruemqi, Köln/Koeln,
+  // Zürich/Zuerich) is reachable only by typing the ascii form, and 38 of them have an other
+  // name that the same keystrokes match. The count floor is here so that a refetch which
+  // dropped the ascii column would red rather than make this vacuous.
+  let asciiRows = 0;
+  const asciiAliased = [];
+  for (const [i] of N.alt) {
+    const pl = N.places[i], a = pl[L.N.ASCII];
+    if (!a || L.fold(a) === L.fold(pl[L.N.NAME])) continue;
+    asciiRows++;
+    for (let k = 2; k <= a.length; k++) {
+      const q = a.slice(0, k);
+      if (L.fold(pl[L.N.NAME]).startsWith(L.fold(q))) continue;
+      const al = L.aliasOf(N, pl, q);
+      if (al !== null) asciiAliased.push([pl[L.N.NAME], q, al]);
+    }
+  }
+  ok('the ascii-spelling rows are actually there to sweep', asciiRows >= 100, `${asciiRows} rows`);
+  eq('typing a town\u2019s ascii spelling never reads as an alias of it', asciiAliased.slice(0, 3), []);
   ok('other names join their places (a few may not, after a GeoNames refetch)', N.alt.length > 5000 && N.counts.alt_unjoined < N.alt.length / 100,
     `${N.alt.length} joined, ${N.counts.alt_unjoined} not`);
   // What a visitor types, and the town GeoNames files it under. Checked by hand 2026-12-07:
@@ -716,6 +746,11 @@ for (const [nm, doc] of [['studied', D], ['worked', F]]) {
   eq('"mba" does not match inside Ambani or Mumbai', names(L.filterPeople([amb, row], { q: 'mba' })), ['Lee Roe']);
   eq('"ba" matches a word it starts (banker), not one it sits inside (Ambani)', names(L.filterPeople([amb, row, astro], { q: 'ba' })), ['Lee Roe']);
   eq('a long word still matches inside one', names(L.filterPeople([amb, astro], { q: 'physicist' })), ['Ann Astro']);
+  // Where 'long' starts: four letters is the shortest word allowed inside another, three the
+  // longest held to a word start. 'physicist' (nine) is far from that line, so moving it
+  // changed nothing a test could see; 'phys' and 'phy' against astrophysicist sit on it.
+  eq('four letters is long enough to sit inside a word', names(L.filterPeople([amb, astro], { q: 'phys' })), ['Ann Astro']);
+  eq('three letters is not, even for the same word', names(L.filterPeople([amb, astro], { q: 'phy' })), []);
   eq('a short word at the very start of the text matches', names(L.filterPeople([amb, astro], { q: 'muk' })), ['Mukesh Ambani']);
   eq('a short word after punctuation matches', L.atWordStart('in (cs), phd', 'cs') && L.atWordStart('x-ba', 'ba') && !L.atWordStart('cuba', 'ba'), true);
   const stPath = here + '../data/study.raw.json';
