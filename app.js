@@ -2,7 +2,7 @@ import {
   P, BREAKS, binOf, binLabel, filterPeople, sortPeople, personUrl, isWikipedia, centroid,
   encodeState, decodeState, lifeLine, otherView, pct, overRepresented, ratioLabel,
   US, overRepresentedStates, STATE_BREAKS,
-  RADII, DEFAULT_KM, N, matchPlaces, placeLabel, placeByLabel, nearPeople, nearest, kmLabel, project,
+  RADII, DEFAULT_KM, N, matchPlaces, aliasOf, placeLabel, placeByLabel, nearPeople, nearest, kmLabel, project,
 } from './roots-logic.js';
 
 const $ = (id) => document.getElementById(id);
@@ -14,7 +14,7 @@ const cache = {};
 const FILES = { studied: 'data/roots.json', worked: 'data/faculty.json' };
 const VERB = { studied: 'studied', worked: 'worked' };
 const state = { view: 'studied', country: null, st: null, q: '', sort: 'known', shown: PAGE, near: null, km: DEFAULT_KM };
-// The "Born near" gazetteer (1.2 MB gzipped), fetched the first time anyone types a town.
+// The "Born near" gazetteer (1.4 MB gzipped), fetched the first time anyone types a town.
 let nearDoc = null;
 let ND = null;
 // US state outlines, fetched the first time anyone picks the US (108 KB nobody else pays).
@@ -290,6 +290,8 @@ function drawOpts() {
     li.id = `opt${i}`; li.setAttribute('role', 'option'); li.dataset.i = i;
     li.setAttribute('aria-selected', String(i === active));
     li.textContent = placeLabel(ND, pl);
+    const also = aliasOf(ND, pl, $('near').value);
+    if (also) { const sp = document.createElement('span'); sp.className = 'also'; sp.textContent = ` · ${also}`; li.append(sp); }
     ul.append(li);
   });
   if (!opts.length) {

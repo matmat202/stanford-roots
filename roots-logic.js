@@ -183,15 +183,19 @@ function index(nd) {
   let ix = folded.get(nd);
   if (!ix) {
     ix = { name: nd.places.map((p) => fold(p[N.NAME])), ascii: nd.places.map((p) => fold(p[N.ASCII] || '')),
-      a1: nd.a1.map(fold) };
+      a1: nd.a1.map(fold),
+      // [places index, raw names, folded names] for the places GeoNames knows by other names
+      alt: (nd.alt || []).map(([i, names]) => { const raw = names.split('|'); return [i, raw, raw.map(fold)]; }) };
     folded.set(nd, ix);
   }
   return ix;
 }
 
-/* Places for a typed hometown, best first: exact names before prefixes, then by size
- * (the file's order). "town, region" narrows by admin1 name, US postal code, country code
- * or country name, each matched as a prefix after folding. */
+/* Places for a typed hometown, best first: exact names, then exact other names (Bombay,
+ * Saigon, München: near.json's alt), then name prefixes, then other-name prefixes, each tier
+ * by size (the file's order). An other name never outranks a town that is really called
+ * that. "town, region" narrows by admin1 name, US postal code, country code or country
+ * name, each matched as a prefix after folding. */
 export function matchPlaces(nd, q, limit = 8) {
   const [rawName, ...rest] = String(q ?? '').split(',');
   const n = fold(rawName).trim().replace(/\s+/g, ' ');
@@ -210,23 +214,46 @@ export function matchPlaces(nd, q, limit = 8) {
     return (a1 && a1.startsWith(r)) || cc === r || fold(countryName(pl[N.CC])).startsWith(r)
       || (us && fold(us) === a1) || (r === 'usa' && cc === 'us') || (r === 'uk' && cc === 'gb');
   };
-  const exact = [], pre = [];
+  const exact = [], pre = [], altExact = [], altPre = [];
   for (let i = 0; i < nd.places.length; i++) {
     const a = ix.name[i], b = ix.ascii[i];
     if (whole && (a === whole || b === whole)) exact.push(i);
     else if (a === n || b === n) { if (qual(i)) exact.push(i); }
     else if (pre.length < 2 * limit && (a.startsWith(n) || (b && b.startsWith(n))) && qual(i)) pre.push(i);
   }
+  for (const [i, , names] of ix.alt) {
+    if (names.includes(n)) { if (qual(i)) altExact.push(i); }
+    else if (altPre.length < 2 * limit && names.some((x) => x.startsWith(n)) && qual(i)) altPre.push(i);
+  }
+  const byFile = (x, y) => x - y;
+  altExact.sort(byFile); altPre.sort(byFile);
   // Two entries can read the same (São Paulo the city, and a birthplace Wikidata puts at
   // the state's centre). A picker cannot tell them apart, so the bigger one stands for both.
   const out = [], seen = new Set();
-  for (const i of [...exact, ...pre]) {
+  for (const i of [...exact, ...altExact, ...pre, ...altPre]) {
     const l = fold(placeLabel(nd, nd.places[i]));
     if (seen.has(l)) continue;
     seen.add(l); out.push(nd.places[i]);
     if (out.length === limit) break;
   }
   return out;
+}
+
+// The other name a typed hometown found `pl` by ("Bombay" for Mumbai), so the picker can say
+// why Mumbai is offered; null when its own name matches, as it does for nearly every row.
+export function aliasOf(nd, pl, q) {
+  const typed = String(q ?? '').split(',')[0].trim().replace(/\s+/g, ' ').toLowerCase();
+  const n = fold(typed);
+  if (!n || fold(pl[N.NAME]).startsWith(n) || fold(pl[N.ASCII] || '').startsWith(n)) return null;
+  const i = nd.places.indexOf(pl);
+  const hit = index(nd).alt.find(([j]) => j === i);
+  if (!hit) return null;
+  const [, raw, names] = hit;
+  // The spelling typed, then any that folds to it ("Saigon" typed is not shown "Saïgon"), then
+  // the first it is a prefix of.
+  const k = [raw.findIndex((x) => x.toLowerCase() === typed), names.indexOf(n), names.findIndex((x) => x.startsWith(n))]
+    .find((j) => j >= 0);
+  return k == null ? null : raw[k];
 }
 
 // A label from the URL back to its place: the label must match one exactly, or nothing.

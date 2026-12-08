@@ -164,6 +164,32 @@ eq('life line without year', L.lifeLine(people[2]), 'Taipei');
   // rank as an exact match ahead of a bigger place it merely prefixes.
   const no = { a1: [''], places: [['Tromsøya', 'NO', 0, 69.66, 18.94, 'Tromsoya'], ['Tromsø', 'NO', 0, 69.65, 18.96, 'Tromso']] };
   eq('an exact ascii name is an exact match', L.matchPlaces(no, 'tromso').map((pl) => pl[0]), ['Tromsø', 'Tromsøya']);
+  // Other names (near.json's alt): "Bombay" and "München" found nothing, or Münchenstein.
+  // alt rows are given out of file order on purpose, so the tier sort is what orders them.
+  const an = { a1: ['', 'Oregon', 'Tamil Nadu', 'Bavaria', 'Maharashtra'], places: [
+    ['Mumbai', 'IN', 4, 19.07, 72.88],
+    ['Munich', 'DE', 3, 48.14, 11.58],
+    ['Chennai', 'IN', 2, 13.09, 80.28],
+    ['Münchenstein', 'CH', 0, 47.52, 7.62, 'Munchenstein'],
+    ['Bombo', 'UG', 0, 0.58, 32.53],
+    ['Madras', 'US', 1, 44.63, -121.13],
+    ['Saint-Louis', 'SN', 0, 16.02, -16.49],
+  ], alt: [[6, 'Ndar|Bombayville'], [2, 'Madras|Madraspatnam'], [1, 'München|Munchen|Monaco di Baviera'], [0, 'Bombay|Bombaim']] };
+  const labA = (q) => L.matchPlaces(an, q).map((pl) => pl[0]);
+  eq('an other name finds its place', labA('bombay')[0], 'Mumbai');
+  eq('an exact other name comes before a town it merely prefixes', labA('münchen'), ['Munich', 'Münchenstein']);
+  eq('accents fold in other names too', labA('munchen')[0], 'Munich');
+  eq('a town really called that comes before one only once called that', labA('madras'), ['Madras', 'Chennai']);
+  eq('other-name prefixes come after name prefixes, in file order', labA('bomb'), ['Bombo', 'Mumbai', 'Saint-Louis']);
+  eq('"town, country" narrows other names', [labA('madras, india'), labA('madras, or')], [['Chennai'], ['Madras']]);
+  eq('no alt at all is the old gazetteer', L.matchPlaces({ ...an, alt: undefined }, 'bombay'), []);
+  const aka = (q, name) => L.aliasOf(an, an.places.find((pl) => pl[0] === name), q);
+  eq('the picker names the other name typed, as typed', [aka('Bombay', 'Mumbai'), aka('munchen', 'Munich'), aka('MÜNCHEN', 'Munich'), aka('monaco', 'Munich')],
+    ['Bombay', 'Munchen', 'München', 'Monaco di Baviera']);
+  // "mun" prefixes Munich AND its "Munchen": the town's own name is reason enough, say nothing.
+  eq('no other name is shown when its own name matched', [aka('mun', 'Munich'), aka('mum', 'Mumbai'), aka('chennai', 'Chennai'), aka('munchenst', 'Münchenstein')], [null, null, null, null]);
+  eq('a prefix shows the name it prefixes, and a qualifier is not part of it', [aka('bomb', 'Mumbai'), aka('madras, india', 'Chennai')], ['Bombay', 'Madras']);
+  eq('a place with no other names has no alias', aka('bombo', 'Bombo'), null);
   eq('a label round-trips to its place', L.placeByLabel(nd, 'Springfield, Illinois, United States')?.[3], 39.8);
   eq('an unknown label is no place', L.placeByLabel(nd, 'Springfield, Narnia'), null);
   const born = { Q1: [37.5, -122.2], Q2: [37.44, -122.14], Q3: [38.58, -121.49], Q4: [37.77, -122.42] };
@@ -416,6 +442,29 @@ ok('Germany is over-represented among those who worked here', L.overRepresented(
   eq('near.json counts its places', N.counts.places, N.places.length);
   eq('near.json counts its birth points', N.counts.born, Object.keys(N.born).length);
   eq('eight places at most for a typed town', L.matchPlaces(N, 'san').length, 8);
+  eq('near.json counts its other-named places', N.counts.alt, N.alt.length);
+  ok('other names join their places (a few may not, after a GeoNames refetch)', N.alt.length > 5000 && N.counts.alt_unjoined < N.alt.length / 100,
+    `${N.alt.length} joined, ${N.counts.alt_unjoined} not`);
+  // What a visitor types, and the town GeoNames files it under. Checked by hand 2026-12-07:
+  // every one of these found nothing, or a different town, before alt existed.
+  const known = { Bombay: 'Mumbai', Saigon: 'Ho Chi Minh City', 'München': 'Munich', Peking: 'Beijing', Leningrad: 'Saint Petersburg',
+    Rangoon: 'Yangon', Praha: 'Prague', Lisboa: 'Lisbon', Bangalore: 'Bengaluru', Madras: 'Chennai', Calcutta: 'Kolkata', Kiev: 'Kyiv', '北京': 'Beijing' };
+  const wrong = Object.entries(known).filter(([typed, town]) => !L.matchPlaces(N, typed).slice(0, 3).some((pl) => pl[L.N.NAME] === town));
+  ok(`shipped: an old or local name finds its town in the top 3 (${Object.keys(known).length} names)`, !wrong.length, wrong.map(([t]) => t).join(', '));
+  ok('shipped: "München" offers Munich before Münchenstein', L.placeLabel(N, L.matchPlaces(N, 'München')[0]) === 'Munich, Bavaria, Germany');
+  // An other name must never push aside a town that is really called that: typing a place's
+  // own name still puts a place of that name first.
+  const own = N.places.filter((pl, i) => i % 97 === 0 && !pl[L.N.NAME].includes(','));
+  const pushed = own.filter((pl) => { const f = L.matchPlaces(N, pl[L.N.NAME])[0];
+    return !f || (L.fold(f[L.N.NAME]) !== L.fold(pl[L.N.NAME]) && L.fold(f[L.N.ASCII] || '') !== L.fold(pl[L.N.NAME])); });
+  ok(`shipped: typing a town's own name puts that name first (${own.length} towns)`, own.length > 500 && !pushed.length, pushed.slice(0, 4).map((pl) => pl[0]).join('; '));
+  // What fetch_places.alt_names() promises to have dropped.
+  const junk = N.alt.flatMap(([i, names]) => names.split('|').filter((a) => {
+    const pl = N.places[i], k = L.fold(a);
+    return k === L.fold(pl[L.N.NAME]) || k === L.fold(pl[L.N.ASCII] || '') || /\d/.test(a) || (a === a.toLowerCase() && a !== a.toUpperCase()) || (a === a.toUpperCase() && a.length <= 5 && /\p{L}/u.test(a) && a.toLowerCase() !== a);
+  }));
+  ok('shipped: no other name is its own name, a code, a number or a lowercase romanisation', !junk.length, junk.slice(0, 5).join(', '));
+
   // "The nearest, 140 km away:" names one person; widen the radius to 140 km and the list
   // must start with that same person.
   const sample = N.places.filter((_, i) => i % 53 === 0);
