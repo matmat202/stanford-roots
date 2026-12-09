@@ -60,7 +60,11 @@ has no point to measure from and is near nowhere.
 Where Wikidata records it, a card says what the person took here: "At Stanford: master's
 degree in computer science 1995" (Sergey Brin), "BA; JD, Law School" (Peter Thiel). These
 are the qualifiers on the "educated at" statement: degree (P512), field (P812) and end
-date (P582). Most statements have none, so this is about 1 card in 3. A year with no degree
+date (P582). Most statements have none, so when none of a person's statements names a
+degree, the card reads it from the education / alma mater field of their English Wikipedia
+infobox instead (alma.py): Ron Rivest's statement is bare, his infobox says "Stanford
+University (MS, PhD)". Wikidata wins whenever it says anything. Together that is 2,328 of
+5,419 cards (it was 1,608 from Wikidata alone, 2026-12-08). A year with no degree
 reads "until 1941": the end date marks when they left, and John F. Kennedy, who audited at
 the GSB, took no degree. Search *MBA*, *PhD in physics* or *Law School* to use it. A query
 word of three letters or fewer must begin a word, so *MBA* does not find Mukesh Ambani.

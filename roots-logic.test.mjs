@@ -759,19 +759,30 @@ for (const [nm, doc] of [['studied', D], ['worked', F]]) {
   // build.py's rule: a line when some statement has a degree, a field, a year, or names a
   // school rather than the university.
   const says = (q) => (sx[q] || []).some((st) => st.deg.length || st.maj.length || st.end || st.school !== 'Q41506');
+  // ...or, when no statement has a degree, the Wikipedia infobox names one (alma.py, pinned by
+  // test/alma.test.py): such a card must at least have an infobox field that names Stanford.
+  const alPath = here + '../data/alma.raw.json';
+  const ax = existsSync(alPath) ? JSON.parse(readFileSync(alPath, 'utf8')).people : null;
   for (const [name, X] of [['studied', D], ['worked', F]]) {
     const carry = X.people.filter((p) => p[L.P.STUDY]);
     ok(`${name}: hundreds of cards say what they took`, carry.length >= (name === 'studied' ? 1200 : 120), carry.length);
     ok(`${name}: a study line is the last field, never padding`, X.people.every((p) => p.length <= L.P.STUDY + 1 && (p.length < L.P.STUDY + 1 || typeof p[L.P.STUDY] === 'string' && p[L.P.STUDY].length > 0)));
     ok(`${name}: no study line says "null", "undefined" or starts with a separator`, !carry.some((p) => /null|undefined|^[,;] |[,;] *$/.test(p[L.P.STUDY])), carry.filter((p) => /null|undefined|^[,;] |[,;] *$/.test(p[L.P.STUDY])).slice(0, 3).map((p) => p[L.P.STUDY]).join(' / '));
     if (sx) {
-      const wrong = X.people.filter((p) => !!p[L.P.STUDY] !== says(p[L.P.Q]));
-      ok(`${name}: exactly the people whose statements say something carry a line`, !wrong.length, `${wrong.length}: ${wrong.slice(0, 3).map((p) => p[L.P.NAME]).join(', ')}`);
+      const mute = X.people.filter((p) => !p[L.P.STUDY] && says(p[L.P.Q]));
+      ok(`${name}: everyone whose statements say something carries a line`, !mute.length, `${mute.length}: ${mute.slice(0, 3).map((p) => p[L.P.NAME]).join(', ')}`);
+    }
+    if (sx && ax) {
+      const fromInfobox = X.people.filter((p) => p[L.P.STUDY] && !says(p[L.P.Q]));
+      const unexplained = fromInfobox.filter((p) => !ax[p[L.P.Q]]);
+      ok(`${name}: a line no statement explains comes from an infobox that names Stanford`, !unexplained.length, `${unexplained.length}: ${unexplained.slice(0, 3).map((p) => p[L.P.NAME]).join(', ')}`);
+      ok(`${name}: the infobox fills hundreds of bare statements`, fromInfobox.length >= (name === 'studied' ? 500 : 30), fromInfobox.length);
     }
   }
   const st = (n, X = D) => { const p = X.people.find((p) => p[L.P.NAME] === n); return p ? p[L.P.STUDY] || null : 'MISSING'; };
   eq('Sergey Brin: the degree, its field and the year', st('Sergey Brin'), "master's degree in computer science 1995");
   eq('Larry Page: abbreviated, no year recorded', st('Larry Page'), 'MS in computer science');
+  eq('Ron Rivest: a bare statement, filled from his infobox', st('Ron Rivest'), 'MS and PhD');
   eq('Peter Thiel: two statements, the school named on the one that has it', st('Peter Thiel'), 'BA; JD, Law School');
   // P582 without a degree is when he stopped, not a class year: Kennedy audited GSB in 1941.
   eq('John F. Kennedy: a year with no degree reads "until"', st('John F. Kennedy'), 'until 1941, Graduate School of Business');
