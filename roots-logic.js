@@ -9,7 +9,7 @@
 // "Olympic gold medal 2016 ×2; Turing Award 1971"). STUDY comes after it and is optional too:
 // what Wikidata says the person took at Stanford ("MS in computer science 1995"), on a row
 // that has no honours as [..., null, study].
-export const P = { Q: 0, NAME: 1, DESC: 2, BORN: 3, PLACE: 4, CS: 5, X: 6, Y: 7, URL: 8, ST: 9, SL: 10, HONOURS: 11, STUDY: 12 };
+export const P = { Q: 0, NAME: 1, DESC: 2, BORN: 3, PLACE: 4, CS: 5, X: 6, Y: 7, URL: 8, ST: 9, SL: 10, HONOURS: 11, STUDY: 12, ELSE: 13 };
 export const US = 'Q30';
 
 // Class breaks for the map. Counts run from 1 to ~3,800 (the US), so they are log-ish:
@@ -365,10 +365,26 @@ export function lifeLine(p, scope) {
 // "Cypress" alone reads as Cyprus, but Tiger Woods was born in Cypress, California. The
 // US list gives the state; a country's or a state's own list adds nothing.
 //   scope: { country, st, countryName: q -> name, stateName: q -> name }
-export function whereBorn(p, { country = null, st = null, countryName, stateName }) {
-  const place = p[P.PLACE] || '';
+export function whereBorn(p, scope) {
+  // P.ELSE: { country q -> birthplace } for the countries the printed place is NOT in, when
+  // Wikidata records birthplaces in two (Neal Mohan: Lafayette, IN and Lucknow). India's list
+  // printed "Lafayette" alone, as if it were an Indian town; it now prints the Indian one,
+  // and every list says the other is recorded too, which is why the person is in both.
+  const alt = p[P.ELSE] || {};
+  const own = (p[P.CS] || []).filter((c) => !Object.hasOwn(alt, c));
+  const { country = null } = scope;
+  const here = country && Object.hasOwn(alt, country);
+  const printed = here ? alt[country] : placeWhere(p[P.PLACE] || '', own, p, scope);
+  const also = [];
+  if (here) also.push(placeWhere(p[P.PLACE] || '', own, p, { ...scope, country: null, st: null }));
+  for (const [c, label] of Object.entries(alt)) {
+    if (c !== country) also.push(placeWhere(label, [c], [], { ...scope, country: null, st: null }));
+  }
+  return also.length ? `${printed}; also recorded: ${also.join('; ')}` : printed;
+}
+
+function placeWhere(place, cs, p, { country = null, st = null, countryName, stateName }) {
   if (st) return place;
-  const cs = p[P.CS] || [];
   const states = (p[P.ST] || []).map(stateName).filter(Boolean);
   let add;
   if (country && cs.includes(country)) add = country === US ? states : [];

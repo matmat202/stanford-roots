@@ -123,6 +123,31 @@ eq('life line without year', L.lifeLine(people[2]), 'Taipei');
   // does not cover still gets theirs named — app.js filters by country so it cannot ask
   // this today, but the guard is what makes `country` mean "already said" and not "any".
   eq("another country's list still names Russia", L.whereBorn(brin, sc('Q801')), 'Moscow, Russia');
+  // Two birthplaces in two countries (P.ELSE): Wikidata gives Neal Mohan Lafayette, IN and
+  // Lucknow. India's list printed "Lafayette" bare, as if it were an Indian town.
+  {
+    cn.Q668 = 'India'; cn.Q145 = 'United Kingdom'; cn.Q43 = 'Turkey';
+    const mohan = w('M', 'Lafayette', ['Q30', 'Q668'], ['Q1415']); mohan[L.P.ELSE] = { Q668: 'Lucknow' };
+    sn.Q1415 = 'Indiana';
+    eq("India's list prints the Indian birthplace", L.whereBorn(mohan, sc('Q668')), 'Lucknow; also recorded: Lafayette, Indiana');
+    eq("the US list prints the US one", L.whereBorn(mohan, sc('Q30')), 'Lafayette, Indiana; also recorded: Lucknow, India');
+    eq("Indiana's list too", L.whereBorn(mohan, sc('Q30', 'Q1415')), 'Lafayette; also recorded: Lucknow, India');
+    eq('everyone: both, each with its own country', L.lifeLine(mohan, sc()), 'b. 1975 · Lafayette, Indiana; also recorded: Lucknow, India');
+    const mith = w('Y', 'Mardin Province', ['Q145', 'Q43'], []); mith[L.P.ELSE] = { Q145: 'London' };
+    eq("the printed place is not given the other's country", L.whereBorn(mith, sc()), 'Mardin Province, Turkey; also recorded: London, United Kingdom');
+    eq("the UK list prints London", L.whereBorn(mith, sc('Q145')), 'London; also recorded: Mardin Province, Turkey');
+    const two = w('Y', 'Mardin Province', ['Q145', 'Q43', 'Q30'], []); two[L.P.ELSE] = { Q145: 'London', Q30: 'Fresno' };
+    eq('three countries: the list country first, the other two after', L.whereBorn(two, sc('Q30')), 'Fresno; also recorded: Mardin Province, Turkey; London, United Kingdom');
+    // shipped data: every P.ELSE country is one the person is counted in, and is not the
+    // country the printed place gives; the real Mohan row carries Lucknow
+    const shipped = JSON.parse(readFileSync(new URL('./data/roots.json', import.meta.url))).people;
+    const withElse = shipped.filter((p) => p[L.P.ELSE]);
+    eq('shipped: some rows carry another birthplace', withElse.length >= 3, true);
+    eq('shipped: each such country is one the person counts in', withElse.every((p) => Object.keys(p[L.P.ELSE]).every((c) => p[L.P.CS].includes(c))), true);
+    eq('shipped: and never all of them', withElse.every((p) => Object.keys(p[L.P.ELSE]).length < p[L.P.CS].length), true);
+    const realMohan = shipped.find((p) => p[0] === 'Q116795802');
+    eq('shipped: Neal Mohan in the Indian list', realMohan && L.whereBorn(realMohan, { country: 'Q668', countryName: (q) => cn[q], stateName: (q) => sn[q] }), 'Lucknow; also recorded: Lafayette, Indiana');
+  }
   eq('the US list still names Russia for a non-US birth', L.whereBorn(brin, sc('Q30')), 'Moscow, Russia');
   eq('no scope keeps the bare place (old callers)', L.lifeLine(tiger), 'b. 1975 · Cypress');
   // 3 people, not 1: index 0 is falsy, so a one-element list cannot tell a scope object
@@ -766,7 +791,10 @@ for (const [nm, doc] of [['studied', D], ['worked', F]]) {
   for (const [name, X] of [['studied', D], ['worked', F]]) {
     const carry = X.people.filter((p) => p[L.P.STUDY]);
     ok(`${name}: hundreds of cards say what they took`, carry.length >= (name === 'studied' ? 1200 : 120), carry.length);
-    ok(`${name}: a study line is the last field, never padding`, X.people.every((p) => p.length <= L.P.STUDY + 1 && (p.length < L.P.STUDY + 1 || typeof p[L.P.STUDY] === 'string' && p[L.P.STUDY].length > 0)));
+    // a study line is the last field, or padding (null) only when another birthplace (P.ELSE) follows it
+    const shapeOk = (p) => p.length <= L.P.ELSE + 1 && (p.length < L.P.STUDY + 1 || typeof p[L.P.STUDY] === 'string' && p[L.P.STUDY].length > 0 || p.length === L.P.ELSE + 1 && p[L.P.STUDY] === null)
+      && (p.length < L.P.ELSE + 1 || p[L.P.ELSE] && typeof p[L.P.ELSE] === 'object' && Object.keys(p[L.P.ELSE]).length > 0);
+    ok(`${name}: a study line is the last field, never padding`, X.people.every(shapeOk), X.people.filter((p) => !shapeOk(p)).slice(0, 2).map((p) => JSON.stringify(p)).join(' / '));
     ok(`${name}: no study line says "null", "undefined" or starts with a separator`, !carry.some((p) => /null|undefined|^[,;] |[,;] *$/.test(p[L.P.STUDY])), carry.filter((p) => /null|undefined|^[,;] |[,;] *$/.test(p[L.P.STUDY])).slice(0, 3).map((p) => p[L.P.STUDY]).join(' / '));
     if (sx) {
       const mute = X.people.filter((p) => !p[L.P.STUDY] && says(p[L.P.Q]));
@@ -802,7 +830,7 @@ for (const [nm, doc] of [['studied', D], ['worked', F]]) {
 {
   const nm = { countryName: (q) => byQ.get(q)?.name, stateName: (q) => D.states.names?.[q] };
   const card = (q, X = D) => { const p = X.people.find((p) => p[0] === q); return p ? L.whereBorn(p, nm) : 'MISSING'; };
-  eq('Neal Mohan reads Lafayette, Indiana (his Wikipedia article\'s birthplace)', card('Q116795802'), 'Lafayette, Indiana');
+  eq('Neal Mohan reads Lafayette, Indiana (his Wikipedia article\'s birthplace)', card('Q116795802'), 'Lafayette, Indiana; also recorded: Lucknow, India');
   eq('Tamara Munzner reads Minneapolis, not the country item', card('Q21044810'), 'Minneapolis, Minnesota');
   eq('Leonard Ratner (faculty) the same', card('Q15430576', F), 'Minneapolis, Minnesota');
   eq('Amy Balkin: one place, one state', card('Q4749091'), 'Baltimore, Maryland');
